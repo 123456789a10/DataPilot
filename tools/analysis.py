@@ -317,7 +317,9 @@ class Analysis:
             f"（{_display(_number(monthly.min()))}）。"
             f"最近月 {latest_key} 为 {_display(_number(latest_value))}"
         )
-        if latest_mom is not None:
+        if not month_only and not last_date.is_month_end:
+            fact += f"（仅截至 {last_date:%Y-%m-%d}，不作整月比较）"
+        elif latest_mom is not None and monthly.index[-2] + 1 == latest_key:
             fact += f"，环比 {latest_mom:+.1f}%"
         fact += f"。排除 {len(table) - len(valid)} 条缺少有效配对的记录。"
         return (

@@ -82,6 +82,7 @@ def test_online_failure_still_returns_trace_and_report(monkeypatch):
 def test_streamlit_normal_entrypoint():
     app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=30).run()
     assert not app.exception
+    assert any("数据预览" in block.value for block in app.markdown)
     app.radio[1].set_value("本地规划").run()
     next(button for button in app.button if button.label == "运行分析").click().run()
     assert not app.exception
@@ -91,6 +92,11 @@ def test_streamlit_normal_entrypoint():
     }
     assert len(app.get("download_button")) == 4
     assert app.session_state.active_record == 1
+    record = app.session_state.archive[-1]
+    assert record["figures"]["trend"].data[-1].line.dash == "dot"
+    assert "仅截至 2026-07-01" in record["result"]["evidence"]["trend"]["fact"]
+    # AppTest 1.45 represents expanders with a custom icon as status blocks.
+    assert any(block.label == "调整分析参数" for block in [*app.expander, *app.status])
     page = "".join(block.value for block in app.markdown)
     assert "智能分析摘要" in page and "智能体执行流程" in page
     assert "报告已生成" in page and "E01" in page
@@ -135,6 +141,7 @@ def test_streamlit_cleaning_filter_and_aggregation():
     assert "+13.8%" in cards and "末月仅至 7 月 1 日" in cards
     app.selectbox(key=f"agg-{key}").set_value("sum").run()
     assert cards in [block.value for block in app.markdown]
+    assert any("历史任务" in notice.value for notice in app.info)
     assert record["result"]["evidence"]["groups"]["result"]["points"][0]["y"] == pytest.approx(
         5818.65, abs=0.01
     )

@@ -1,12 +1,13 @@
 """Plotly views for the evidence produced by the statistics tools."""
 
 import numpy as np
+import pandas as pd
 import plotly.graph_objects as go
 
-VIOLET = "#6654e9"
-CYAN = "#05aeab"
+BLUE = "#285ae8"
+CYAN = "#119d92"
 INK = "#253455"
-MUTED = "#8a97b5"
+MUTED = "#657695"
 
 
 def _compact(value):
@@ -41,26 +42,50 @@ def chart(tool, result, frame):
         if not points:
             return _empty("没有可绘制的趋势点")
         changes = {item["x"]: item["mom"] for item in result.get("changes", [])}
-        custom = [changes.get(point["x"]) for point in points]
+        partial = (
+            bool(result.get("last_date")) and not result.get("month_only")
+            and not pd.Timestamp(result["last_date"]).is_month_end
+        )
+        series = points[:-1] if partial else points
+        custom = []
+        for index, point in enumerate(series):
+            change = changes.get(point["x"])
+            adjacent = index and (
+                pd.Period(series[index - 1]["x"], "M") + 1 == pd.Period(point["x"], "M")
+            )
+            custom.append(f"环比 {change:+.1f}%" if adjacent and change is not None else "")
         figure = go.Figure(
             go.Scatter(
-                x=[p["x"] for p in points],
-                y=[p["y"] for p in points],
+                x=[p["x"] for p in series],
+                y=[p["y"] for p in series],
                 mode="lines+markers",
                 fill="tozeroy",
-                fillcolor="rgba(102,84,233,.13)",
-                line={"color": VIOLET, "width": 3, "shape": "linear"},
-                marker={"size": 8, "color": VIOLET, "line": {"width": 1.5, "color": "white"}},
+                fillcolor="rgba(40,90,232,.13)",
+                line={"color": BLUE, "width": 3, "shape": "linear"},
+                marker={"size": 8, "color": BLUE, "line": {"width": 1.5, "color": "white"}},
                 customdata=custom,
-                hovertemplate="%{x}<br>%{y:,.2f}<br>环比 %{customdata:+.1f}%<extra></extra>",
+                hovertemplate="%{x}<br>%{y:,.2f}<br>%{customdata}<extra></extra>",
             )
         )
+        if partial:
+            tail = points[-2:]
+            figure.add_scatter(
+                x=[p["x"] for p in tail], y=[p["y"] for p in tail],
+                mode="lines+markers", line={"color": "#cd7416", "dash": "dot"},
+                marker={"size": [0] * (len(tail) - 1) + [10], "symbol": "circle-open"},
+                hoverinfo="skip",
+            )
+            figure.add_annotation(
+                x=points[-1]["x"], y=points[-1]["y"], text="未满月",
+                xanchor="right", yshift=16, showarrow=False, font={"color": "#99530b"},
+                hovertext=f'截至 {result["last_date"]} · {points[-1]["y"]:,.2f}',
+            )
         average = result.get("average")
         if average is not None:
             figure.add_hline(
                 y=average,
                 line={"color": MUTED, "width": 1, "dash": "dot"},
-                annotation_text=f"均值 {_compact(average)}",
+                annotation_text=f"全期均值 {_compact(average)}",
                 annotation_position="top left",
                 annotation_font={"size": 10, "color": MUTED},
             )
@@ -77,7 +102,7 @@ def chart(tool, result, frame):
                 y=[p["x"] for p in points],
                 orientation="h",
                 marker={
-                    "color": [CYAN] * (len(points) - 1) + [VIOLET],
+                    "color": [CYAN] * (len(points) - 1) + [BLUE],
                     "cornerradius": 5,
                 },
                 text=[_compact(value) for value in values],
@@ -98,7 +123,7 @@ def chart(tool, result, frame):
                 x=(bins[:-1] + bins[1:]) / 2,
                 y=counts,
                 width=np.diff(bins),
-                marker={"color": VIOLET, "line": {"color": "white", "width": 1}},
+                marker={"color": BLUE, "line": {"color": "white", "width": 1}},
                 hovertemplate="区间中心 %{x:,.2f}<br>频数 %{y}<extra></extra>",
             )
         )
@@ -141,7 +166,7 @@ def chart(tool, result, frame):
                     x=x_line,
                     y=slope * x_line + intercept,
                     mode="lines",
-                    line={"color": VIOLET, "width": 2, "dash": "dash"},
+                    line={"color": BLUE, "width": 2, "dash": "dash"},
                     hoverinfo="skip",
                 )
             )
@@ -154,7 +179,7 @@ def chart(tool, result, frame):
                 yref="paper",
                 text=f"r = {r:.3f}",
                 showarrow=False,
-                font={"size": 13, "color": VIOLET},
+                font={"size": 13, "color": BLUE},
                 bgcolor="rgba(255,255,255,.85)",
             )
         figure.update_xaxes(title=result["x"], tickformat="~s")

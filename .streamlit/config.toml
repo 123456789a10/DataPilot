@@ -11,10 +11,13 @@ folderWatchBlacklist = [".venv", "**/.venv", "**/node_modules", "**/__pycache__"
 [browser]
 gatherUsageStats = false
 
+[client]
+toolbarMode = "minimal"
+
 [theme]
 base = "light"
-primaryColor = "#6554ec"
-backgroundColor = "#f5f7fc"
+primaryColor = "#285ae8"
+backgroundColor = "#f4f7fb"
 secondaryBackgroundColor = "#ffffff"
 textColor = "#15213e"
 font = "sans serif"

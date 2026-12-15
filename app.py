@@ -10,7 +10,7 @@ import streamlit as st
 
 from config.settings import ROOT, Settings
 from frontend.charts import chart, correlation_heatmap, quality_chart
-from frontend.style import CSS
+from frontend.style import CSS, BRAND, banner, section
 from frontend.execution import execution_flow, summary_cards
 from services.files import excel_sheets, load_table
 from services.prepare import PrepOptions, apply_filters, prepare
@@ -132,9 +132,11 @@ def metric_cards(result):
         cards.append(("分组数", f'{groups["result"]["total"]:,}'))
     elif trend:
         cards.append(("覆盖周期", f'{len(trend["result"]["points"]):,}'))
-    for cell, (label, value) in zip(st.columns(len(cards)), cards):
-        with cell:
-            html(f'<div class="dp-kpi"><small>{label}</small><strong>{value}</strong></div>')
+    metrics = "".join(
+        f'<div><small>{label}</small><strong>{value}</strong></div>'
+        for label, value in cards
+    )
+    html(f'<div class="dp-metrics">{metrics}</div>')
 
 
 def select(label, columns, default, key):
@@ -369,6 +371,14 @@ def render_overview(record):
                             config={"displaylogo": False},
                             key=f'plot-{record["id"]}-{name}',
                         )
+                        if name == "trend":
+                            trend = result["evidence"][name]["result"]
+                            end = pd.Timestamp(trend["last_date"])
+                            if not trend["month_only"] and not end.is_month_end:
+                                st.caption(
+                                    f"橙色标记表示末月数据仅到 {end:%Y-%m-%d}，"
+                                    "摘要环比已跳过该月。"
+                                )
                         if name == "groups":
                             details = result["evidence"][name]["result"]
                             cr3 = details.get("cr3")
@@ -392,7 +402,7 @@ def render_overview(record):
         else:
             st.info("所选字段可进行质量诊断。选择数值字段即可生成统计图。")
     with cards:
-        st.subheader("证据与建议")
+        html('<div class="dp-title">证据与建议</div>')
         render_insights(result)
 
 
@@ -478,7 +488,8 @@ def render_detail(record):
 
 
 def render_chat(record, settings):
-    st.caption("追问在本机用 Pandas 执行，不会把原始行发送到模型。支持排名、分组均值、趋势、对比、异常、缺失和相关。")
+    html('<div class="dp-title">你想进一步了解什么？</div>')
+    st.caption("基于本次分析范围在本机计算。可比较月份、查询排名或检查异常，提问时可指定求和或平均。")
     history = st.session_state.chats.setdefault(record["id"], [])
 
     def ask(question):
@@ -564,9 +575,18 @@ def render_tools(record):
 
 
 def render_export(record):
-    st.markdown("**归档本次分析**")
+    html('<div class="dp-title">导出本次分析</div>')
     st.caption("报告含执行摘要、数据口径、图表、证据、复核建议、表格与工具调用记录。")
     left, right = st.columns(2)
+    for column, fmt, hint, field in (
+        (left, "HTML", "适合浏览器阅读，内嵌矢量图表", "html"),
+        (right, "PDF", "固定分页，适合打印和答辩归档", "pdf"),
+    ):
+        with column:
+            html(
+                f'<div class="dp-format"><b>{fmt}</b><span>{hint}</span>'
+                f'<small>{len(record[field]) / 1024:.1f} KB</small></div>'
+            )
     left.download_button(
         "下载 HTML 报告",
         record["html"],
@@ -605,6 +625,7 @@ def render_record(record, settings):
     detail += f'　·　{result["mode"]}　·　{result["seconds"]:.2f} 秒'
     if result["mode"] == "DashScope":
         detail += f"　·　{token_usage(result)}"
+    html(f'<div class="dp-title">分析结果 <small>任务 {record["id"]:02d} · {record["time"]}</small></div>')
     st.caption(detail)
     metric_cards(result)
     html(summary_cards(result["evidence"]))
@@ -645,8 +666,8 @@ st.session_state.setdefault("active_record", None)
 st.session_state.setdefault("chats", {})
 
 with st.sidebar:
-    html('<div class="dp-brand"><span class="dp-mark">◈</span>DataPilot</div>')
-    st.markdown("**数据来源**")
+    html(BRAND)
+    html(section("01", "数据来源"))
     source = st.radio(
         "数据来源", ["示例数据", "上传文件"], horizontal=True, label_visibility="collapsed"
     )
@@ -667,12 +688,14 @@ with st.sidebar:
         )
 
     st.divider()
+    html(section("02", "分析模式"))
     mode = st.radio(
         "分析模式",
         ["本地规划", "通义千问"],
         horizontal=True,
         index=1 if settings.api_key and not upload and source == "示例数据" else 0,
         key=f"mode-{source}",
+        label_visibility="collapsed",
     )
     online = mode == "通义千问"
     if online:
@@ -682,13 +705,11 @@ with st.sidebar:
     else:
         st.caption("通过 MS-Agent 调用工具，离线运行。")
 
-status = "通义千问已配置" if settings.api_key else "离线模式可用"
-html(
-    f'<div class="dp-hero"><div class="dp-grid"></div><span class="dp-status"><span class="dp-dot"></span>{status}</span>'
-    "<h1>数据分析工作台</h1><p>导入、清洗、诊断、追问，并导出带证据的分析报告。</p>"
-    '<div class="dp-route"><span>导入数据</span><span>准备与筛选</span><span>统计与追问</span><span>报告归档</span></div></div>'
-)
+    st.divider()
+    html(section("03", "数据处理"))
 
+has_result = bool(st.session_state.archive)
+html(banner(online, bool(settings.api_key), has_result))
 frame = None
 filename = None
 dataset_id = None
@@ -722,7 +743,9 @@ raw_filters = []
 filter_error = ""
 scope_id = None
 
-if frame is not None:
+if frame is None:
+    st.sidebar.caption("选择数据后，可清洗和筛选分析范围。")
+else:
     work_frame, prep_log, prep_stats, prep_error = prep_controls(frame, dataset_key)
     if prep_error:
         st.warning("数据准备未完成，已保留原始数据。")
@@ -756,10 +779,11 @@ if frame is not None:
     numbers = info["numbers"]
     options = list(work_frame.columns)
     key = dataset_key
-    with st.container(border=True):
+    with st.container(border=True, key="setup"):
         heading, action = st.columns([3, 1], vertical_alignment="center")
         with heading:
-            html(f"<h4>{escape(filename.replace(chr(10), ' '))}</h4>")
+            kind = "XLSX" if filename.lower().endswith(".xlsx") else "CSV"
+            html(f'<div class="dp-file"><span>{kind}</span>{escape(filename)}</div>')
             st.caption(
                 f"{len(scoped_frame):,} / {len(work_frame):,} 行　·　{len(options)} 列"
                 + (f"　·　已清洗" if prep_log else "")
@@ -768,6 +792,7 @@ if frame is not None:
         with action:
             run = st.button(
                 "运行分析",
+                icon=":material/play_arrow:",
                 type="primary",
                 use_container_width=True,
                 disabled=(
@@ -776,45 +801,57 @@ if frame is not None:
                     or scoped_frame.empty
                 ),
             )
-        first = st.columns(3)
-        with first[0]:
-            goal = st.selectbox("分析目标", list(GOALS), key=f"goal-{key}")
-        with first[1]:
-            metric = select("主指标", numbers, defaults.metric, f"metric-{key}")
-        with first[2]:
-            aggregation = st.selectbox(
-                "聚合方式",
-                list(AGGREGATIONS),
-                format_func=lambda value: AGGREGATIONS[value],
-                key=f"agg-{key}",
+        controls = (
+            st.expander("调整分析参数", icon=":material/tune:")
+            if has_result else st.container()
+        )
+        with controls:
+            first = st.columns(3)
+            with first[0]:
+                goal = st.selectbox("分析目标", list(GOALS), key=f"goal-{key}")
+            with first[1]:
+                metric = select("主指标", numbers, defaults.metric, f"metric-{key}")
+            with first[2]:
+                aggregation = st.selectbox(
+                    "聚合方式",
+                    list(AGGREGATIONS),
+                    format_func=lambda value: AGGREGATIONS[value],
+                    key=f"agg-{key}",
+                )
+            second = st.columns(3)
+            with second[0]:
+                group = select(
+                    "分组维度",
+                    [col for col in options if col != metric],
+                    defaults.group,
+                    f"group-{key}",
+                )
+            with second[1]:
+                date_column = select("时间字段", options, defaults.date, f"date-{key}")
+            with second[2]:
+                secondary = select(
+                    "第二指标",
+                    [col for col in numbers if col != metric],
+                    defaults.secondary,
+                    f"other-{key}",
+                )
+            if has_result:
+                st.caption("修改参数后，点击上方「运行分析」更新结果。")
+                st.dataframe(scoped_frame.head(5), hide_index=True, use_container_width=True)
+    if not has_result and not scoped_frame.empty:
+        with st.container(border=True, key="preview"):
+            preview = profile(scoped_frame, scope_id)
+            html(
+                '<div class="dp-preview"><b>数据预览</b>'
+                f'<span>前 {min(len(scoped_frame), 12)} 行</span>'
+                f'<small>缺失 {preview["missing"]:,} 个单元格　·　'
+                f'重复 {preview["duplicates"]:,} 行</small></div>'
             )
-        second = st.columns(3)
-        with second[0]:
-            group = select(
-                "分组维度",
-                [col for col in options if col != metric],
-                defaults.group,
-                f"group-{key}",
-            )
-        with second[1]:
-            date_column = select("时间字段", options, defaults.date, f"date-{key}")
-        with second[2]:
-            secondary = select(
-                "第二指标",
-                [col for col in numbers if col != metric],
-                defaults.secondary,
-                f"other-{key}",
-            )
-        with st.expander("预览前 12 行"):
-            st.dataframe(
-                (scoped_frame if not scoped_frame.empty else work_frame).head(12),
-                hide_index=True,
-                use_container_width=True,
-            )
+            st.dataframe(scoped_frame.head(12), hide_index=True, use_container_width=True)
+    selection = Selection(metric, group, date_column, secondary, goal, aggregation)
     if run:
         with st.spinner("正在调用分析工具并生成报告…"):
             try:
-                selection = Selection(metric, group, date_column, secondary, goal, aggregation)
                 record = build_record(
                     filename,
                     scoped_frame,
@@ -838,26 +875,29 @@ record = next(
     None,
 )
 if record:
-    if scope_id is not None and record["dataset"] != scope_id:
-        st.info("下方显示已完成的历史报告。运行分析可使用当前数据与筛选范围。")
+    if frame is None or scope_id != record["dataset"] or record["selection"] != selection:
+        st.info("下方显示历史任务。当前数据或参数已改变，运行分析后即可更新。")
     render_record(record, settings)
-else:
+elif frame is None:
     html(
-        '<div class="dp-empty"><strong>分析结果将在这里显示</strong>'
-        "<span>选择数据与分析目标后，点击「运行分析」。</span></div>"
+        '<div class="dp-empty"><strong>从一张表开始分析</strong>'
+        '<span>在侧栏上传 CSV 或 XLSX 文件，或切换到示例数据。</span>'
+        '<small>最大 10 MB · 50,000 行 · 60 列</small></div>'
     )
 
 with st.sidebar:
     st.divider()
-    st.markdown("**最近任务**")
+    html(section("04", "最近任务"))
     if st.session_state.archive:
         for item in reversed(st.session_state.archive):
             if st.button(
                 f'{item["time"]} · {item["goal"]}',
+                type="primary" if item["id"] == st.session_state.active_record else "secondary",
                 key=f'history-{item["id"]}',
                 help=item["filename"],
             ):
                 st.session_state.active_record = item["id"]
+                st.rerun()
         if st.button("清空任务记录", type="tertiary"):
             st.session_state.archive = []
             st.session_state.active_record = None
