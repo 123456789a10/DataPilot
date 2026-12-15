@@ -9,6 +9,7 @@ from streamlit.testing.v1 import AppTest
 
 from agents.core import DataPilotAgent, _suggestions, analyze
 from config.settings import Settings
+from frontend.execution import execution_flow, summary_cards, trend_summary
 from services.reports import make_html, make_pdf
 from tools.analysis import Selection
 
@@ -65,7 +66,13 @@ def test_online_failure_still_returns_trace_and_report(monkeypatch):
 
     monkeypatch.setattr(DataPilotAgent, "run", fail_online)
     frame = pd.DataFrame({"名称": ["一", "二"]})
-    result = analyze(frame, Selection(), Settings(api_key="test-token"), online=True)
+    updates = []
+    result = analyze(
+        frame, Selection(), Settings(api_key="test-token"), online=True,
+        progress=lambda mode, trace: updates.append((mode, trace)),
+    )
+    assert updates[:2] == [("DashScope", []), ("降级至本地规划", [])]
+    assert updates[-1][1] == result["trace"]
     assert result["mode"] == "离线规划"
     assert "TimeoutError" in result["notice"]
     assert result["trace"][0]["ref"] == "E01"
@@ -84,6 +91,9 @@ def test_streamlit_normal_entrypoint():
     }
     assert len(app.get("download_button")) == 4
     assert app.session_state.active_record == 1
+    page = "".join(block.value for block in app.markdown)
+    assert "智能分析摘要" in page and "智能体执行流程" in page
+    assert "报告已生成" in page and "E01" in page
 
 
 def test_streamlit_cleaning_filter_and_aggregation():
@@ -103,6 +113,38 @@ def test_streamlit_cleaning_filter_and_aggregation():
     record = app.session_state.archive[-1]
     assert len(record["frame"]) == 364
     assert record["selection"].aggregation == "mean"
+    cards = summary_cards(record["result"]["evidence"])
+    assert "华东" in cards and "5,818.65" in cards
+    assert "+13.8%" in cards and "末月仅至 7 月 1 日" in cards
+    app.selectbox(key=f"agg-{key}").set_value("sum").run()
+    assert cards in [block.value for block in app.markdown]
     assert record["result"]["evidence"]["groups"]["result"]["points"][0]["y"] == pytest.approx(
         5818.65, abs=0.01
     )
+
+
+@pytest.mark.parametrize("previous, change", [("2026-01", 50), ("2026-02", None)])
+def test_summary_skips_month_gap_and_zero_base(previous, change):
+    data = {
+        "metric": "销量", "aggregation": "sum", "last_date": "2026-03-31",
+        "changes": [{"x": previous, "mom": None}, {"x": "2026-03", "mom": change}],
+    }
+    assert trend_summary(data)[1] == "暂不可比"
+
+
+def test_progress_snapshots_and_escaped_group_label():
+    frame = pd.DataFrame({"地区": ["<img>", "乙"], "金额": [7, 3]})
+    updates = []
+    result = analyze(
+        frame, Selection(metric="金额", group="地区"), Settings(),
+        progress=lambda mode, trace: updates.append(trace),
+    )
+    assert updates == [result["trace"][:i] for i in range(len(result["trace"]) + 1)]
+    assert "报告已生成" not in execution_flow("本地规划", updates[1])
+    assert "&lt;img&gt;" in summary_cards(result["evidence"])
+
+
+def test_monthly_labels_are_not_partial_dates():
+    frame = pd.DataFrame({"月份": ["2026-01", "2026-02"], "销售额": [100, 150]})
+    result = analyze(frame, Selection(metric="销售额", date="月份"), Settings())
+    assert "+50.0%" in summary_cards(result["evidence"])

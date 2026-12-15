@@ -11,6 +11,7 @@ import streamlit as st
 from config.settings import ROOT, Settings
 from frontend.charts import chart, correlation_heatmap, quality_chart
 from frontend.style import CSS
+from frontend.execution import execution_flow, summary_cards
 from services.files import excel_sheets, load_table
 from services.prepare import PrepOptions, apply_filters, prepare
 from services.reports import make_html, make_pdf
@@ -147,44 +148,20 @@ def select(label, columns, default, key):
     )
 
 
-def summary_text(result):
-    evidence = result["evidence"]
-    quality = evidence["quality"]["result"]
-    parts = [
-        f"本次分析覆盖 {quality['rows']:,} 行、{quality['cols']} 列，"
-        f"质量评分 {quality['score']:.1f}/100。"
-    ]
-    if "trend" in evidence:
-        points = [
-            point for point in evidence["trend"]["result"]["points"] if point["y"] is not None
-        ]
-        if points:
-            peak = max(points, key=lambda point: point["y"])
-            parts.append(f"时间趋势共 {len(points)} 个周期，{peak['x']} 为峰值。")
-    if "groups" in evidence:
-        detail = evidence["groups"]["result"].get("detail") or []
-        if detail:
-            text = f"分组中「{detail[0]['x']}」领先"
-            if detail[0].get("share") is not None:
-                text += f"（{detail[0]['share']:.1f}%）"
-            parts.append(text + "。")
-    if "distribution" in evidence:
-        count = evidence["distribution"]["result"].get("count")
-        if count is not None:
-            parts.append(f"IQR 标记 {count:,} 个待核查点。")
-    if "correlation" in evidence:
-        parts.append(f"相关系数 r = {evidence['correlation']['result']['r']:.3f}。")
-    if quality.get("duplicate"):
-        parts.append(f"整行重复 {quality['duplicate']:,} 条，默认保留在统计中。")
-    return "".join(parts)
-
-
 def build_record(filename, frame, selection, settings, online, dataset_id, prep_log, filter_log):
     # Kept lazy so the workspace opens even if the framework cannot import;
     # warm_backend() normally has this already loaded by the time it is needed.
     from agents.core import analyze
 
-    result = analyze(frame, selection, settings, online)
+    live = st.empty()
+
+    def show_progress(mode, trace):
+        live.markdown(execution_flow(mode, trace), unsafe_allow_html=True)
+
+    try:
+        result = analyze(frame, selection, settings, online, progress=show_progress)
+    finally:
+        live.empty()
     result["meta"] = {
         "selection": {
             "goal": selection.goal,
@@ -622,12 +599,7 @@ def render_record(record, settings):
     detail += f'　·　{result["mode"]}　·　{result["seconds"]:.2f} 秒'
     st.caption(detail)
     metric_cards(result)
-    summary = summary_text(result)
-    if summary:
-        html(
-            f'<div class="dp-summary"><small>执行摘要</small>'
-            f"<p>{escape(summary)}</p></div>"
-        )
+    html(summary_cards(result["evidence"]))
     overview, health, detail_tab, chat, calls, export = st.tabs(
         ["分析看板", "数据体检", "明细数据", "追问", "工具调用", "报告导出"]
     )
@@ -640,6 +612,14 @@ def render_record(record, settings):
     with chat:
         render_chat(record, settings)
     with calls:
+        sources = [item["source"] for item in result["insights"]]
+        model_count = sources.count("通义千问建议")
+        mode = "本地重跑" if result["notice"] else result["mode"]
+        html(execution_flow(mode, result["trace"], complete=True))
+        st.caption(
+            f"目标 · {selection.goal}　｜　模型建议 {model_count} 条　"
+            f"规则建议 {len(sources) - model_count} 条　｜　总耗时 {result['seconds']:.2f} 秒"
+        )
         render_tools(record)
     with export:
         render_export(record)

@@ -277,8 +277,9 @@ class Analysis:
     def trend(self):
         metric, date = self.selection.metric, self.selection.date
         aggregation = self.selection.aggregation
+        dates = parse_dates(self.frame[date])
         table = pd.DataFrame(
-            {"period": parse_dates(self.frame[date]).dt.to_period("M"), "value": self.frame[metric]}
+            {"period": dates.dt.to_period("M"), "value": self.frame[metric]}
         )
         valid = table.dropna()
         if valid.empty:
@@ -303,6 +304,11 @@ class Analysis:
         trough = monthly.idxmin()
         latest_key, latest_value = monthly.index[-1], monthly.iloc[-1]
         latest_mom = changes[-1]["mom"]
+        last_date = dates[self.frame[metric].notna()].max()
+        last_rows = (dates == last_date) & self.frame[metric].notna()
+        month_only = self.frame.loc[last_rows, date].astype(str).str.strip().str.fullmatch(
+            r"\d{4}[-/]\d{1,2}"
+        ).all()
         average = _number(monthly.mean())
         label = AGGREGATION_LABELS[aggregation]
         fact = (
@@ -319,6 +325,8 @@ class Analysis:
             {
                 "points": points,
                 "changes": changes,
+                "last_date": last_date.date().isoformat(),
+                "month_only": bool(month_only),
                 "metric": metric,
                 "date": date,
                 "aggregation": aggregation,

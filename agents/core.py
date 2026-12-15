@@ -36,9 +36,10 @@ DESCRIPTIONS = {
 class DataTools(ToolBase):
     """Translate the skeleton's registry into MS-Agent tool definitions."""
 
-    def __init__(self, config, analysis):
+    def __init__(self, config, analysis, progress=None):
         super().__init__(config)
         self.analysis = analysis
+        self.progress = progress
         self.registry = ToolRegistry()
         for name, method in analysis.tools.items():
             self._register(name, method)
@@ -78,6 +79,9 @@ class DataTools(ToolBase):
                 "ms": round(1000 * (time.perf_counter() - start), 1),
             }
         )
+
+        if self.progress:
+            self.progress(self.analysis.trace)
 
     async def connect(self):
         pass
@@ -145,7 +149,7 @@ class OnlinePlanner(DashScope):
 class DataPilotAgent(LLMAgent):
     """Keep dispatch in LLMAgent and bind its ToolManager to this request."""
 
-    def __init__(self, settings, analysis, online):
+    def __init__(self, settings, analysis, online, progress=None):
         config = OmegaConf.create(
             {
                 "llm": {
@@ -170,6 +174,7 @@ class DataPilotAgent(LLMAgent):
         self.settings = settings
         self.analysis = analysis
         self.online = online
+        self.progress = progress
 
     def prepare_llm(self):
         if self.online:
@@ -179,7 +184,7 @@ class DataPilotAgent(LLMAgent):
 
     async def prepare_tools(self):
         self.tool_manager = ToolManager(self.config, {})
-        self.tool_manager.register_tool(DataTools(self.config, self.analysis))
+        self.tool_manager.register_tool(DataTools(self.config, self.analysis, self.progress))
         await self.tool_manager.connect()
 
     def log_output(self, content):
@@ -215,7 +220,7 @@ def _suggestions(message, evidence):
     return accepted
 
 
-def analyze(frame, selection, settings, online=False):
+def analyze(frame, selection, settings, online=False, progress=None):
     """Return audited results, with identical data tools for both planning modes."""
     start = time.perf_counter()
     analysis = Analysis(frame, selection, settings.top_k)
@@ -224,9 +229,20 @@ def analyze(frame, selection, settings, online=False):
     query = json.dumps({"goal": selection.goal, "tools": list(analysis.tools)}, ensure_ascii=False)
     messages = []
     fallback = ""
+
+    def monitor(mode):
+        if progress is None:
+            return None
+
+        def update(trace):
+            progress(mode, list(trace))
+
+        update([])
+        return update
+
     if online:
         try:
-            agent = DataPilotAgent(settings, analysis, True)
+            agent = DataPilotAgent(settings, analysis, True, monitor("DashScope"))
             messages = asyncio.run(agent.run(query))
             preferred = analysis.preferred()
             required = GOALS.get(selection.goal)
@@ -243,7 +259,9 @@ def analyze(frame, selection, settings, online=False):
     if not online or fallback:
         # Re-run with fresh evidence so the returned audit matches one complete run.
         analysis = Analysis(frame, selection, settings.top_k)
-        local_messages = asyncio.run(DataPilotAgent(settings, analysis, False).run(query))
+        mode = "降级至本地规划" if fallback else "本地规划"
+        local_agent = DataPilotAgent(settings, analysis, False, monitor(mode))
+        local_messages = asyncio.run(local_agent.run(query))
         if not online:
             messages = local_messages
     assistants = [item for item in messages if item.role == "assistant"]
