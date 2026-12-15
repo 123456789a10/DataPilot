@@ -180,8 +180,10 @@ def test_follow_up_questions(frame):
     assert "华东" in filtered["text"]
     assert "1,058,994.47" in filtered["text"]
 
+
 def test_single_row_table():
-    table = pd.DataFrame({"数值”:[5]}),quality,= analyzer.quality()
-    analyzer = Analysis(table, Selection(metric="数值",goal="数据质量"), top_k=5)
+    table = pd.DataFrame({"数值": [5]})
+    analyzer = Analysis(table, Selection(metric="数值", goal="数据质量"), top_k=5)
+    _, quality, _ = analyzer.quality()
     assert (quality["rows"], quality["cols"]) == (1, 1)
 
