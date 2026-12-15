@@ -558,10 +558,7 @@ def render_tools(record):
     ]
     st.dataframe(pd.DataFrame(rows), hide_index=True, use_container_width=True)
     if result["mode"] == "DashScope":
-        tokens = result["tokens"]
-        st.caption(
-            f'{result["model"]} · 输入 {tokens["input"]:,} tokens · 输出 {tokens["output"]:,} tokens'
-        )
+        st.caption(f'{result["model"]} · {token_usage(result)}')
     else:
         st.caption("本地规划：框架仍通过 MS-Agent 调度同一批工具，建议来自规则库。")
 
@@ -588,6 +585,15 @@ def render_export(record):
     )
 
 
+def token_usage(result):
+    """Format the recorded usage for this analysis across all model rounds."""
+    tokens = result["tokens"]
+    incoming, outgoing = tokens["input"], tokens["output"]
+    if not (incoming or outgoing):
+        return "Token 用量暂不可用"
+    return f"共 {incoming + outgoing:,} tokens（输入 {incoming:,} · 输出 {outgoing:,}）"
+
+
 def render_record(record, settings):
     result = record["result"]
     if result["notice"]:
@@ -597,6 +603,8 @@ def render_record(record, settings):
     if selection.metric:
         detail += f'　·　{selection.metric}（{AGGREGATIONS[selection.aggregation]}）'
     detail += f'　·　{result["mode"]}　·　{result["seconds"]:.2f} 秒'
+    if result["mode"] == "DashScope":
+        detail += f"　·　{token_usage(result)}"
     st.caption(detail)
     metric_cards(result)
     html(summary_cards(result["evidence"]))

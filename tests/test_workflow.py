@@ -96,6 +96,23 @@ def test_streamlit_normal_entrypoint():
     assert "报告已生成" in page and "E01" in page
 
 
+def test_token_usage_on_archived_dashboard_and_tools():
+    app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=30).run()
+    app.radio[1].set_value("本地规划").run()
+    next(button for button in app.button if button.label == "运行分析").click().run()
+    assert not any("tokens" in c.value for c in app.caption)
+    result = app.session_state.archive[-1]["result"]
+    result.update(mode="DashScope", model="qwen-plus", tokens={"input": 1234, "output": 56})
+    app.run()
+    assert not app.exception
+    matches = [c.value for c in app.caption if "共 1,290 tokens（输入 1,234 · 输出 56）" in c.value]
+    assert len(matches) == 2
+    assert "DashScope" in matches[0] and "qwen-plus" in matches[1]
+    result["tokens"] = {"input": 0, "output": 0}
+    app.run()
+    assert sum("Token 用量暂不可用" in c.value for c in app.caption) == 2
+
+
 def test_streamlit_cleaning_filter_and_aggregation():
     key = sha256("sample".encode()).hexdigest()[:16]
     app = AppTest.from_file(str(ROOT / "app.py"), default_timeout=30).run()
