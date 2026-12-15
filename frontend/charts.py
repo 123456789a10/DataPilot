@@ -26,7 +26,7 @@ def _base(figure, height=302):
         paper_bgcolor="white",
         plot_bgcolor="white",
         margin={"l": 16, "r": 16, "t": 8, "b": 12},
-        font={"family": "Inter, Microsoft YaHei, sans-serif", "color": INK, "size": 12},
+        font={"family": "Inter, Microsoft YaHei, sans-serif", "color": INK, "size": 13},
         showlegend=False,
         hoverlabel={"bgcolor": "white"},
     )
