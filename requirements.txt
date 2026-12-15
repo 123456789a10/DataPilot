@@ -1,0 +1,41 @@
+# DataPilot runtime dependencies (lean install).
+#
+# MS-Agent 1.6.0 declares torch, transformers, sentence-transformers, faiss-cpu,
+# moviepy, edge-tts, matplotlib and scipy as hard requirements. DataPilot only
+# uses MS-Agent's LLMAgent / ToolManager / ToolBase and the DashScope adapter,
+# so those extra packages (~1 GB, 20k+ files) are never imported.
+#
+# start.bat therefore installs the framework with --no-deps first, then installs
+# this file. Implemented below is everything the framework actually imports at
+# startup. If you add an MS-Agent feature that needs one of the skipped packages
+# (RAG, code sandbox, image/video tools), install it explicitly.
+#
+# Fallback for anyone who wants the stock, full install:
+#     python -m pip install "ms-agent==1.6.0"
+#
+# The framework itself is installed first, without its optional extras:
+#     python -m pip install --no-deps "ms-agent==1.6.0"
+
+# --- project ---
+openai>=1.99,<3
+omegaconf>=2.3,<3
+loguru==0.7.3
+streamlit==1.45.1
+plotly==5.24.1
+pandas==2.2.3
+numpy>=1.26,<3
+openpyxl==3.1.5
+python-dotenv>=1.0,<2
+reportlab>=4.2,<6
+pytest>=8.3,<9
+
+# --- MS-Agent runtime imports (not part of its --no-deps install) ---
+modelscope==1.40.3
+mcp>=2.3,<3
+json5>=0.9,<1
+PyYAML>=6,<7
+requests>=2.31,<3
+aiohttp>=3.9,<4
+pillow>=10
+markdown>=3.5,<4
+tqdm>=4.66,<5

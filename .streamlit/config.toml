@@ -1,0 +1,20 @@
+[server]
+maxUploadSize = 10
+address = "127.0.0.1"
+# The workspace is a single app.py that does not change while a user analyzes a
+# table. Turning the source watcher off avoids re-scanning every imported module
+# (and the .venv) after each script run, which is slow on Windows and on network
+# or synced drives. Set back to "auto" when editing code with live reload.
+fileWatcherType = "none"
+folderWatchBlacklist = [".venv", "**/.venv", "**/node_modules", "**/__pycache__"]
+
+[browser]
+gatherUsageStats = false
+
+[theme]
+base = "light"
+primaryColor = "#6554ec"
+backgroundColor = "#f5f7fc"
+secondaryBackgroundColor = "#ffffff"
+textColor = "#15213e"
+font = "sans serif"
